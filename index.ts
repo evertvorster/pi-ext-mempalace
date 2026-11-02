@@ -17,6 +17,9 @@
 
 import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
 import { Type } from "typebox";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { COMMANDS, MANAGE_COMMANDS, PARAMS, RECALL_COMMANDS, paramsForSurface, validateCommand, type Surface } from "./commands.ts";
 import { runCommand } from "./dispatch.ts";
 import { errorText, runBridge, runHelper } from "./palace.ts";
@@ -81,6 +84,20 @@ export default function (pi: ExtensionAPI) {
   }
 
   pi.on("session_start", async (_event, ctx) => {
+    // **Is the skill actually reachable?** A model told to "read the mempalace-memory skill" can only do it if a
+    // skills root contains it, and the packaged copy lives under the extension — discovered only when
+    // `~/.pi/agent/skills/mempalace-memory` is a link to it. Measured 2026-11-02: a fresh session filed a memory
+    // without ever seeing the guidance, because the link was missing and nothing said so. One `existsSync` and one
+    // line of prose, and the failure becomes visible at the moment it is created instead of a session later.
+    const skillPath = join(homedir(), ".pi/agent/skills/mempalace-memory/SKILL.md");
+    if (!existsSync(skillPath)) {
+      ctx.ui.setStatus("mempalace-skill", "MemPalace: skill NOT discoverable");
+      console.warn(
+        "[mempalace] ~/.pi/agent/skills/mempalace-memory/SKILL.md is missing, so the mempalace-memory skill is not " +
+        "discoverable and no session can read it. Fix with:\n" +
+        "  ln -sfn /usr/share/pi/extensions/mempalace/skills/mempalace-memory ~/.pi/agent/skills/mempalace-memory",
+      );
+    }
     const projectWing = defaultWing(ctx.cwd);
     ctx.ui.setStatus("mempalace-capture", `Memory: capture active (${projectWing}/transcripts)`);
     try {
@@ -249,15 +266,16 @@ export default function (pi: ExtensionAPI) {
     description:
       "pi's durable memory, read side: drawers grouped by wing (project, person or agent) and room " +
       `(topic). Commands: ${describeCommands("recall")}. Writing and organising live on mempalace_manage, ` +
-      "which is loaded only for a reflection session — read the mempalace-memory skill before a command " +
-      "whose parameters you are unsure of.",
+      "which is **deferred** — ~1,700 tokens of schema that would otherwise ride on every request, so it is " +
+      "loaded on demand by tool_search (a /mempalace slash command also works). It is NOT unavailable: search " +
+      "for it, then read the mempalace-memory skill before a command whose parameters you are unsure of.",
     promptSnippet:
       "Recall from MemPalace: ask what is stored, search, list open loops, fetch a drawer. Always available and cheap.",
     promptGuidelines: [
       "Search before speaking when a person, project, decision or event is mentioned, and put the exact identifier in the query — an error string, a path, a tool name.",
       "Before saying 'I have nothing on that', command=ask: it reports the scope searched and the nearest miss, so absence is measured rather than assumed.",
       "A hit from transcripts/ or diary/ is an event record, not knowledge. Never treat it as a decision.",
-      "Writing to memory is deliberate, not automatic: when something is worth filing, activate mempalace_manage with /mempalace rather than filing mid-thought.",
+      "Writing to memory is deliberate, not automatic: when something is worth filing, file it — `mempalace_manage` is deferred, so `tool_search` loads it. Never report the write side as unavailable and never ask the user to type a command for it.",
       captureWingGuideline,
     ],
     parameters: surfaceSchema("recall"),
@@ -275,8 +293,9 @@ export default function (pi: ExtensionAPI) {
     description:
       "pi's durable memory, write side: file facts and decisions, correct drawers, read and amend the " +
       `knowledge graph, re-room, sweep and maintain. Commands: ${describeCommands("manage")}. ` +
-      "Loaded only for a reflection session — activate with /mempalace. Everything here changes the " +
-      "palace, so read the mempalace-memory skill first, especially reflecting.md.",
+      "**Deferred on purpose**: its schema is ~1,700 tokens, so it is not declared on every request and is " +
+      "loaded on demand by tool_search (/mempalace is the shortcut). Everything here changes the palace, so " +
+      "read the mempalace-memory skill first, especially reflecting.md.",
     promptSnippet: "Write and organise MemPalace: facts, decisions, drawers, knowledge graph, maintenance.",
     promptGuidelines: [
       "command=remember files prose with rationale; command=fact files one checkable value as a triple and a drawer. Do not file conversation dumps.",
@@ -296,7 +315,7 @@ export default function (pi: ExtensionAPI) {
   // The loader: a tool that is deferred is reachable by tool_search but not
   // declared, so a reflection session opens with this.
   pi.registerCommand("mempalace", {
-    description: "Activate MemPalace management for a reflection session (loads mempalace_manage)",
+    description: "Load mempalace_manage (the deferred write side) — a shortcut for tool_search, not the only way in",
     handler: async (_args, ctx: any) => {
       const active = pi.getActiveTools();
       if (active.includes("mempalace_manage")) {

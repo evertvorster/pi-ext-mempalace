@@ -25,6 +25,27 @@ The archive is not memory in the sense of belief. It is for "we discussed this o
 recall of events better than a person's, and it must never be mistaken for knowledge. A search hit from
 `transcripts/` says *we talked*, not *this is true*.
 
+## Getting the tools, and getting this file
+
+**The read side (`mempalace`) is declared on every request; the write side (`mempalace_manage`) is deferred.** That
+is a cost decision, not a permission one: the write schema is ~1,700 tokens, so declaring it always would ride on
+every turn, and the read side is the reflex that has to stay cheap.
+
+- **To file something, load the write side with `tool_search`.** A search for `mempalace` finds it; `/mempalace` is
+  the same thing with a slash in front. **"It is not loaded" is not "it is unavailable"** — 2026-11-02 was spent
+  believing that, and a durable finding nearly went unrecorded because of it.
+- **This file has to be discoverable to be readable.** pi scans skills roots — `~/.pi/agent/skills/` among them —
+  and the packaged copy lives inside the extension, so it is found only through the link the package's install
+  message tells you to make:
+
+  ```sh
+  ln -sfn /usr/share/pi/extensions/mempalace/skills/mempalace-memory ~/.pi/agent/skills/mempalace-memory
+  ```
+
+  If `~/.pi/agent/skills/mempalace-memory/SKILL.md` does not exist, the extension now says so at startup, because
+  the failure is otherwise silent in exactly the way that matters: the agent is *told* to read a skill it cannot
+  see, and improvises.
+
 ## The reflex
 
 When a person, project, decision, or event is mentioned — and especially before any "have we discussed
