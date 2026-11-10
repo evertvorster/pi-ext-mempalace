@@ -15,7 +15,7 @@ Three layers, and which one you are looking at decides how much to trust it:
 |---|---|---|
 | **knowledge** | typed drawers filed deliberately: decisions, problems, project facts, preferences, workflows | `command=remember`, `command=fact` — a decision, made in a reflection pass |
 | **archive** | conversation digests, one per session: user turns, my prose, tool *names* — no file contents | the session hooks, automatically |
-| **session continuity** | observational memory's reflections, rendered into context only at compaction | automatic, session-scoped, never written here |
+| **session continuity** | pi's own compaction summaries — a structured summary of the conversation written at the context boundary, and summarised again at the next one | automatic, session-scoped, never written here |
 
 Writing is not automatic and should not be. The value of the first layer is that everything in it was
 *decided* — a fact worth keeping, a decision with its rationale — so a rule for "which drawers are real"
