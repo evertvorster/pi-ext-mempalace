@@ -61,7 +61,13 @@ const captureWingGuideline =
 
 export default function (pi: ExtensionAPI) {
   let lastCheckpointUserCount = 0;
-  const checkpointInterval = 15;
+  // **Capture is off unless asked for.** Automatic transcript capture was stripped on 2026-11-14 (42,386
+  // drawers → 8,196) and session recall moved to Magic Context; MemPalace is knowledge-only now. A
+  // non-zero value here starts writing transcripts back into the wings — one environment variable,
+  // deliberately, and never by default. The old `15` had to be hand-patched to 1,000,000 in the
+  // installed copy to stop it, which the next package update would have undone.
+  const checkpointInterval = Number(process.env.PI_MEMPALACE_CAPTURE_INTERVAL ?? 0);
+  const captureEnabled = Number.isFinite(checkpointInterval) && checkpointInterval > 0;
   // `pi -c` — how the UI launches a session — fires session_start twice in one
   // process, 3 s apart, and both appends land (verified 2026-11-02: two
   // byte-identical blocks, 2 999 chars each). The block is a function of cwd and
@@ -99,7 +105,10 @@ export default function (pi: ExtensionAPI) {
       );
     }
     const projectWing = defaultWing(ctx.cwd);
-    ctx.ui.setStatus("mempalace-capture", `Memory: capture active (${projectWing}/transcripts)`);
+    // Only advertise capture when it is actually on: the status line read "capture active" for a
+    // fortnight while the capture was disabled by a patch, which is worse than no line at all.
+    if (captureEnabled) ctx.ui.setStatus("mempalace-capture", `Memory: capture active (${projectWing}/transcripts)`);
+    else ctx.ui.setStatus("mempalace-capture", "");
     try {
       const status: any = await runBridge("status", {}, ctx.signal);
       const count = status?.wings?.[projectWing] ?? 0;
@@ -139,6 +148,10 @@ export default function (pi: ExtensionAPI) {
       );
     }
 
+    // The wake-up re-injection above is worth keeping before any compaction; the transcript ingest is
+    // not, unless capture was asked for.
+    if (!captureEnabled) return;
+
     const wing = defaultWing(ctx.cwd);
     const transcriptPath = ctx.sessionManager.getSessionFile() ?? "";
     ctx.ui.setStatus("mempalace-capture", "Memory: precompact ingest…");
@@ -155,7 +168,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("session_compact", async (event, ctx) => {
-    ctx.ui.setStatus("mempalace-capture", "Memory: capture active (compacted)");
+    if (captureEnabled) ctx.ui.setStatus("mempalace-capture", "Memory: capture active (compacted)");
     ctx.ui.notify(`MemPalace: compaction completed (${event.fromExtension ? "extension" : "default"} summary)`, "info");
   });
 
@@ -168,7 +181,7 @@ export default function (pi: ExtensionAPI) {
       return entry?.type === "message" && entry?.message?.role === "user" && !text.includes("<command-message>");
     }).length;
 
-    if (userCount <= 0 || userCount - lastCheckpointUserCount < checkpointInterval) return;
+    if (!captureEnabled || userCount <= 0 || userCount - lastCheckpointUserCount < checkpointInterval) return;
 
     const wing = defaultWing(ctx.cwd);
     const transcriptPath = ctx.sessionManager.getSessionFile() ?? "";

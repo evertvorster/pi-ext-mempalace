@@ -20,9 +20,13 @@ import { describe, expect, mock, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 const palacePath = fileURLToPath(new URL("../palace.ts", import.meta.url));
+const bridgeCalls: string[] = [];
 mock.module(palacePath, () => ({
   errorText: (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  runBridge: async () => null,
+  runBridge: async (command: string) => {
+    bridgeCalls.push(command);
+    return null;
+  },
   runHelper: async (script: string) => (script === "wake.py" ? { text: "wake" } : null),
   loadTaxonomy: async () => null,
   loadEntities: async () => null,
@@ -65,6 +69,51 @@ function harness() {
 
   return { pi, ctx, events, handlers, tools };
 }
+
+describe("capture is off unless asked for", () => {
+  // The capture was stripped on 2026-11-14 and later disabled by hand-patching the installed file
+  // (15 → 1,000,000), so nothing was written while the status line still read "capture active" for a
+  // fortnight. Both halves are asserted here: no capture by default, and nothing advertising it.
+
+  const userEntries = (n: number) =>
+    Array.from({ length: n }, () => ({ type: "message", message: { role: "user", content: "hi" } }));
+
+  test("writes nothing and advertises nothing by default", async () => {
+    delete process.env.PI_MEMPALACE_CAPTURE_INTERVAL;
+    bridgeCalls.length = 0;
+    const { pi, ctx, handlers, events } = harness();
+    const statuses: string[] = [];
+    ctx.ui.setStatus = (key: string, text: string) => statuses.push(`${key}=${text}`);
+    ctx.sessionManager.getEntries = () => userEntries(5);
+    const { default: extension } = await import("../index.ts");
+    extension(pi);
+
+    for (const hook of ["session_start", "session_before_compact", "session_compact", "turn_end"]) {
+      for (const fn of handlers.get(hook) ?? []) await fn(events[hook] ?? {}, ctx);
+    }
+
+    expect(bridgeCalls).not.toContain("hook_checkpoint");
+    expect(bridgeCalls).not.toContain("hook_precompact");
+    expect(statuses.filter((s) => s.includes("capture active"))).toEqual([]);
+  });
+
+  test("captures when the interval is set", async () => {
+    process.env.PI_MEMPALACE_CAPTURE_INTERVAL = "2";
+    bridgeCalls.length = 0;
+    const { pi, ctx, handlers, events } = harness();
+    const statuses: string[] = [];
+    ctx.ui.setStatus = (key: string, text: string) => statuses.push(`${key}=${text}`);
+    ctx.sessionManager.getEntries = () => userEntries(5);
+    const { default: extension } = await import("../index.ts");
+    extension(pi);
+
+    for (const fn of handlers.get("turn_end") ?? []) await fn(events.turn_end, ctx);
+
+    expect(bridgeCalls).toContain("hook_checkpoint");
+    expect(statuses.some((s) => s.includes("capture active"))).toBe(true);
+    delete process.env.PI_MEMPALACE_CAPTURE_INTERVAL;
+  });
+});
 
 describe("extension startup", () => {
   test("registers its tools and hooks", async () => {
